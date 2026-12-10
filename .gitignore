@@ -1,0 +1,4 @@
+node_modules/
+vaultbw.db
+vaultbw.db-*
+.env

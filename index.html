@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VaultBW: apps and websites from Botswana developers</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="contact">
+
+<div class="hero">
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="VaultBW home">
+      <img class="brand-logo" src="logo.svg" alt="" width="44" height="44">
+      <span>VaultBW</span>
+    </a>
+    <nav class="main-nav" id="main-nav" aria-label="Main navigation">
+      <a class="btn home-button" href="index.html">Home</a>
+      <a href="browse.html">Browse</a>
+      <a href="sell.html">Sell</a>
+      <a href="dashboard.html">Dashboard</a>
+    </nav>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="main-nav" aria-label="Open navigation menu"><span></span><span></span><span></span></button>
+    <div class="top-actions">
+      <a class="btn" href="sign-in.html">Sign in</a>
+    </div>
+  </header>
+  <div class="hero-body">
+    <div class="hero-copy">
+      <h1>A marketplace for apps and websites built in Botswana.</h1>
+      <p>VaultBW connects people who need digital products with local developers who create them.</p>
+      <div class="home-actions">
+        <a class="btn solid" href="browse.html">Browse apps and websites</a>
+      </div>
+    </div>
+    <div class="screenshot-wall" aria-label="Sample apps and websites">
+      <div class="wall-tilt">
+        <div class="wall-row wall-row-left">
+          <div class="wall-track">
+            <img src="food-ordering.svg" alt="Food ordering website screenshot">
+            <img src="gym-classes.svg" alt="Gym classes website screenshot">
+            <img src="rentals.svg" alt="Property rentals website screenshot">
+            <img src="food-ordering.svg" alt="" aria-hidden="true">
+            <img src="gym-classes.svg" alt="" aria-hidden="true">
+            <img src="rentals.svg" alt="" aria-hidden="true">
+          </div>
+        </div>
+        <div class="wall-row wall-row-right">
+          <div class="wall-track">
+            <img src="salon-booking.svg" alt="Salon booking website screenshot">
+            <img src="school-website.svg" alt="School website screenshot">
+            <img src="stock-tracker.svg" alt="Stock tracker app screenshot">
+            <img src="salon-booking.svg" alt="" aria-hidden="true">
+            <img src="school-website.svg" alt="" aria-hidden="true">
+            <img src="stock-tracker.svg" alt="" aria-hidden="true">
+          </div>
+        </div>
+        <div class="wall-row wall-row-left">
+          <div class="wall-track">
+            <img src="rentals.svg" alt="Rental management website screenshot">
+            <img src="stock-tracker.svg" alt="Sales and stock app screenshot">
+            <img src="food-ordering.svg" alt="Food delivery website screenshot">
+            <img src="rentals.svg" alt="" aria-hidden="true">
+            <img src="school-website.svg" alt="" aria-hidden="true">
+            <img src="salon-booking.svg" alt="" aria-hidden="true">
+          </div>
+        </div>
+        <div class="wall-row wall-row-right">
+          <div class="wall-track">
+            <img src="gym-classes.svg" alt="Fitness website screenshot">
+            <img src="school-website.svg" alt="School management website screenshot">
+            <img src="salon-booking.svg" alt="Beauty booking website screenshot">
+            <img src="food-ordering.svg" alt="" aria-hidden="true">
+            <img src="salon-booking.svg" alt="" aria-hidden="true">
+            <img src="stock-tracker.svg" alt="" aria-hidden="true">
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="stripe" aria-hidden="true"></div>
+
+<main class="shop home-content">
+  <section class="home-intro" aria-labelledby="home-about">
+    <h2 id="home-about">Find the right digital solution, or share your own.</h2>
+    <p>Browse finished websites, apps and business tools made by developers in Botswana. Buy a project as it is, or contact its creator to customize it for your needs. Developers can list their work and reach buyers across the country, with prices in Pula.</p>
+  </section>
+  <section class="contact-section" aria-labelledby="contact-title">
+    <div class="contact-copy">
+      <h2 id="contact-title">Contact us</h2>
+      <p>Have a question or need help? Send us a message and we'll get back to you.</p>
+      <a href="mailto:tefoselelo40@gmail.com">tefoselelo40@gmail.com</a>
+    </div>
+    <form class="contact-form" id="contactForm">
+      <label>Name<input name="name" autocomplete="name" required></label>
+      <label>Email<input name="email" type="email" autocomplete="email" required></label>
+      <label>Message<textarea name="message" rows="5" required></textarea></label>
+      <button class="btn solid" type="submit">Write message</button>
+      <p class="hint" id="contactStatus" role="status">Your email app will open with your message ready to send.</p>
+    </form>
+  </section>
+</main>
+
+<footer>Buy it as it is, or have it made yours.</footer>
+
+<script src="frontend.js"></script>
+</body>
+</html>

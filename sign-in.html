@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in - VaultBW</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="sign-in">
+<div class="hero">
+  <header class="top">
+    <a class="brand" href="index.html"><img class="brand-logo" src="logo.svg" alt="" width="44" height="44"><span>VaultBW</span></a>
+    <nav class="main-nav" id="main-nav" aria-label="Main navigation"><a class="btn home-button" href="index.html">Home</a><a href="browse.html">Browse</a><a href="sell.html">Sell</a><a href="dashboard.html">Dashboard</a></nav>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="main-nav" aria-label="Open navigation menu"><span></span><span></span><span></span></button>
+  </header>
+</div>
+<main class="auth">
+  <div class="auth-heading">
+    <h1 id="title">Welcome back</h1>
+    <p id="lede">Sign in to manage your orders and listings.</p>
+  </div>
+  <div class="chips" role="group" aria-label="Sign in or create an account">
+    <button class="chip" type="button" id="modeIn" aria-pressed="true">Sign in</button>
+    <button class="chip" type="button" id="modeUp" aria-pressed="false">Create account</button>
+  </div>
+  <form id="authForm" novalidate>
+    <div id="upOnly" hidden>
+      <label>Full name<input name="name" type="text" autocomplete="name"></label>
+      <label>I want to<select name="role"><option value="buyer">Buy apps and websites</option><option value="seller">Sell my work</option><option value="both">Buy and sell</option></select></label>
+    </div>
+    <label>Email<input name="email" type="email" autocomplete="email" placeholder="name@company.com"></label>
+    <label for="pw">Password</label>
+    <div class="pw"><input id="pw" name="password" type="password" autocomplete="current-password"><button class="btn" type="button" id="showPw" aria-pressed="false">Show</button></div><br>
+    <p class="hint" id="pwHint" hidden>Use at least 8 characters.</p>
+    <label class="check" id="termsRow" hidden><input type="checkbox" name="terms"><span>I agree to the <a href="terms.html">terms</a> and <a href="privacy.html">privacy policy</a>.</span></label>
+    <p class="err" id="err" role="alert"></p><p class="ok" id="status" role="status"></p>
+    <button class="btn solid wide" id="submit">Sign in</button>
+    <p class="forgot" id="forgotRow"><a href="#" id="forgot">Forgot your password?</a></p>
+  </form>
+</main>
+<footer>Buy it as it is, or have it made yours.</footer>
+<script src="frontend.js"></script>
+</body>
+</html>

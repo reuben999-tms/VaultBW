@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard - VaultBW</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="dashboard">
+<div class="hero">
+  <header class="top">
+    <a class="brand" href="index.html"><img class="brand-logo" src="logo.svg" alt="" width="44" height="44"><span>VaultBW</span></a>
+    <nav class="main-nav" id="main-nav" aria-label="Main navigation"><a class="btn home-button" href="index.html">Home</a><a href="browse.html">Browse</a><a href="sell.html">Sell</a><a href="dashboard.html" aria-current="page">Dashboard</a></nav>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="main-nav" aria-label="Open navigation menu"><span></span><span></span><span></span></button>
+    <div class="top-actions"><a class="btn" href="sign-in.html">Sign in</a></div>
+  </header>
+  <div class="hero-body slim">
+    <div class="hero-copy"><h1 id="dashboardTitle">Dashboard</h1><p id="dashboardLede">Loading your account...</p></div>
+    <div class="hero-image"><img src="stock-tracker.svg" alt="A digital marketplace app preview"></div>
+  </div>
+</div>
+<div class="stripe" aria-hidden="true"></div>
+<main class="shop">
+  <div class="stats" id="dashboardStats"></div>
+  <section id="dashboardPanel"></section>
+</main>
+<footer>Buy it as it is, or have it made yours.</footer>
+<script src="frontend.js"></script>
+</body>
+</html>
