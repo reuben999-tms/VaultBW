@@ -5,11 +5,12 @@ const crypto = require("crypto");
 const express = require("express");
 const helmet = require("helmet");
 const bcrypt = require("bcryptjs");
+const nodemailer = require("nodemailer");
 const Database = require("better-sqlite3");
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
-const db = new Database(path.join(__dirname, "vaultbw.db"));
+const db = new Database(process.env.DB_PATH || path.join(__dirname, "vaultbw.db"));
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
 
@@ -33,6 +34,8 @@ db.exec(`
     demo TEXT,
     description TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'approved' CHECK(status IN ('pending', 'approved', 'hidden')),
+    moderation_action TEXT NOT NULL DEFAULT 'approved',
+    moderation_reason TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE TABLE IF NOT EXISTS orders (
@@ -40,9 +43,17 @@ db.exec(`
     listing_id INTEGER NOT NULL REFERENCES listings(id),
     buyer_id INTEGER NOT NULL REFERENCES users(id),
     kind TEXT NOT NULL DEFAULT 'original',
+    brand_name TEXT,
+    brand_details TEXT,
     name TEXT NOT NULL,
     phone TEXT NOT NULL,
     payment TEXT NOT NULL,
+    payment_reference TEXT,
+    paid_at TEXT,
+    refunded_at TEXT,
+    refund_reason TEXT,
+    cancelled_at TEXT,
+    delivered_at TEXT,
     status TEXT NOT NULL DEFAULT 'pending',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
@@ -59,6 +70,57 @@ db.exec(`
   );
 `);
 
+function addColumnIfMissing(table, column, definition) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some(item => item.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+for (const [table, column, definition] of [
+  ["orders", "brand_name", "TEXT"],
+  ["orders", "brand_details", "TEXT"],
+  ["orders", "payment_reference", "TEXT"],
+  ["orders", "paid_at", "TEXT"],
+  ["orders", "refunded_at", "TEXT"],
+  ["orders", "refund_reason", "TEXT"],
+  ["orders", "cancelled_at", "TEXT"],
+  ["orders", "delivered_at", "TEXT"],
+  ["listings", "moderation_action", "TEXT NOT NULL DEFAULT 'approved'"],
+  ["listings", "moderation_reason", "TEXT"]
+]) addColumnIfMissing(table, column, definition);
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS admin_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS admin_activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    admin_id INTEGER NOT NULL REFERENCES users(id),
+    action TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_id INTEGER,
+    details TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  INSERT OR IGNORE INTO admin_settings (key, value) VALUES
+    ('commission_rate', '15'),
+    ('refund_window_days', '7'),
+    ('unpaid_alert_hours', '48');
+`);
+db.prepare("UPDATE orders SET paid_at = created_at WHERE status = 'paid' AND paid_at IS NULL").run();
+db.prepare(`
+  UPDATE listings
+  SET moderation_action = CASE status
+    WHEN 'pending' THEN 'pending'
+    WHEN 'hidden' THEN 'hidden'
+    ELSE 'approved'
+  END
+  WHERE moderation_action = 'approved' AND status != 'approved'
+`).run();
+
 const sessions = new Map();
 const SESSION_COOKIE = "vaultbw_session";
 
@@ -73,6 +135,40 @@ function clean(value, max = 200) {
 function sendError(res, status, message) {
   return res.status(status).json({ error: message });
 }
+
+function logAdminAction(adminId, action, entityType, entityId, details = {}) {
+  const result = db.prepare(`
+    INSERT INTO admin_activity (admin_id, action, entity_type, entity_id, details)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(adminId, action, entityType, entityId || null, JSON.stringify(details));
+  return Number(result.lastInsertRowid);
+}
+
+function getAdminActivity(id) {
+  return db.prepare(`
+    SELECT a.id, a.action, a.entity_type, a.entity_id, a.details, a.created_at, u.name AS admin_name
+    FROM admin_activity a JOIN users u ON u.id = a.admin_id
+    WHERE a.id = ?
+  `).get(id);
+}
+
+function getAdminSetting(key) {
+  const setting = db.prepare("SELECT value FROM admin_settings WHERE key = ?").get(key);
+  return setting ? Number(setting.value) : 0;
+}
+
+const smtpPort = Number(process.env.SMTP_PORT) || 587;
+const mailer = process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASSWORD && process.env.SMTP_FROM
+  ? nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: smtpPort,
+    secure: smtpPort === 465,
+    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
+  })
+  : null;
+const adminOtpChallenges = new Map();
+const adminOtpLastSent = new Map();
+const ADMIN_OTP_TTL_MS = 10 * 60 * 1000;
 
 function getSession(req) {
   const cookie = req.headers.cookie || "";
@@ -182,7 +278,7 @@ app.post("/api/auth/register", (req, res) => {
   res.status(201).json({ user });
 });
 
-app.post("/api/auth/login", (req, res) => {
+app.post("/api/auth/login", async (req, res) => {
   const email = clean(req.body.email, 254).toLowerCase();
   const password = String(req.body.password || "");
   const user = db.prepare("SELECT * FROM users WHERE email = ?").get(email);
@@ -190,10 +286,61 @@ app.post("/api/auth/login", (req, res) => {
     return sendError(res, 401, "Email or password is incorrect.");
   }
   const safe = { id: user.id, name: user.name, email: user.email, role: user.role };
+  if (user.role === "admin") {
+    if (!mailer) return sendError(res, 503, "Admin email verification is not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and SMTP_FROM.");
+    const lastSent = adminOtpLastSent.get(user.id) || 0;
+    if (Date.now() - lastSent < 60_000) return sendError(res, 429, "A verification code was sent recently. Please wait before requesting another.");
+    const challengeId = crypto.randomBytes(32).toString("hex");
+    const code = String(crypto.randomInt(100000, 1000000));
+    const codeHash = crypto.createHash("sha256").update(`${challengeId}:${code}`).digest("hex");
+    adminOtpChallenges.set(challengeId, {
+      userId: user.id,
+      codeHash,
+      expiresAt: Date.now() + ADMIN_OTP_TTL_MS,
+      attempts: 0
+    });
+    try {
+      await mailer.sendMail({
+        from: process.env.SMTP_FROM,
+        to: user.email,
+        subject: "VaultBW admin sign-in code",
+        text: `Your VaultBW admin sign-in code is ${code}. It expires in 10 minutes.`
+      });
+    } catch (error) {
+      adminOtpChallenges.delete(challengeId);
+      console.error("Could not send admin verification code:", error.message);
+      return sendError(res, 502, "Could not send the admin verification code.");
+    }
+    adminOtpLastSent.set(user.id, Date.now());
+    return res.json({ requiresOtp: true, challengeId });
+  }
   setSession(res, safe);
   res.json({ user: safe });
 });
 
+app.post("/api/auth/verify-admin-otp", (req, res) => {
+  const challengeId = clean(req.body.challengeId, 64);
+  const code = String(req.body.code || "").trim();
+  const challenge = adminOtpChallenges.get(challengeId);
+  if (!challenge || challenge.expiresAt < Date.now()) {
+    adminOtpChallenges.delete(challengeId);
+    return sendError(res, 401, "Verification code expired. Sign in again.");
+  }
+  if (!/^\d{6}$/.test(code)) return sendError(res, 400, "Enter the 6-digit verification code.");
+  challenge.attempts += 1;
+  const submittedHash = crypto.createHash("sha256").update(`${challengeId}:${code}`).digest();
+  const expectedHash = Buffer.from(challenge.codeHash, "hex");
+  if (challenge.attempts > 5 || !crypto.timingSafeEqual(submittedHash, expectedHash)) {
+    if (challenge.attempts >= 5) adminOtpChallenges.delete(challengeId);
+    return sendError(res, 401, "Verification code is incorrect or expired.");
+  }
+  adminOtpChallenges.delete(challengeId);
+  adminOtpLastSent.delete(challenge.userId);
+  const user = db.prepare("SELECT id, name, email, role FROM users WHERE id = ? AND role = 'admin'").get(challenge.userId);
+  if (!user) return sendError(res, 403, "Admin access is no longer available.");
+  setSession(res, user);
+  res.json({ user });
+});
 app.post("/api/auth/logout", (req, res) => {
   clearSession(req, res);
   res.json({ ok: true });
@@ -290,21 +437,128 @@ app.get("/api/buyer/dashboard", requireAuth, (req, res) => {
 });
 
 app.get("/api/admin/dashboard", requireAuth, requireAdmin, (_req, res) => {
+  const commissionRate = getAdminSetting("commission_rate");
+  const refundWindowDays = getAdminSetting("refund_window_days");
+  const unpaidAlertHours = getAdminSetting("unpaid_alert_hours");
+  const salesSince = modifier => db.prepare(`
+    SELECT COALESCE(SUM(l.price), 0) AS total
+    FROM orders o JOIN listings l ON l.id = o.listing_id
+    WHERE o.status = 'paid' AND COALESCE(o.paid_at, o.created_at) >= datetime('now', ?)
+  `).get(modifier).total;
+  const payoutOwed = db.prepare(`
+    SELECT COALESCE(SUM(l.price), 0) AS total
+    FROM orders o JOIN listings l ON l.id = o.listing_id
+    WHERE o.status = 'paid'
+      AND COALESCE(o.paid_at, o.created_at) <= datetime('now', ?)
+  `).get(`-${refundWindowDays} days`).total;
   res.json({
     users: db.prepare("SELECT id, name, email, role, created_at FROM users ORDER BY id DESC").all(),
     listings: db.prepare("SELECT * FROM listings ORDER BY id DESC").all(),
-    orders: db.prepare("SELECT * FROM orders ORDER BY id DESC").all(),
-    requests: db.prepare("SELECT * FROM requests ORDER BY id DESC").all()
+    orders: db.prepare(`
+      SELECT o.*, l.title AS listing_title, l.seller AS listing_seller, l.price AS listing_price,
+        b.name AS buyer_name, b.email AS buyer_email
+      FROM orders o
+      JOIN listings l ON l.id = o.listing_id
+      JOIN users b ON b.id = o.buyer_id
+      ORDER BY o.id DESC
+    `).all(),
+    requests: db.prepare("SELECT * FROM requests ORDER BY id DESC").all(),
+    settings: { commissionRate, refundWindowDays, unpaidAlertHours },
+    overview: {
+      pendingOrders: db.prepare("SELECT COUNT(*) AS count FROM orders WHERE status = 'pending'").get().count,
+      overdueOrders: db.prepare("SELECT COUNT(*) AS count FROM orders WHERE status = 'pending' AND created_at <= datetime('now', ?)")
+        .get(`-${unpaidAlertHours} hours`).count,
+      listingsInReview: db.prepare("SELECT COUNT(*) AS count FROM listings WHERE status = 'pending'").get().count,
+      openReports: 0,
+      payoutsOwed: payoutOwed,
+      unreadMessages: 0,
+      salesThisWeek: db.prepare(`
+        SELECT COALESCE(SUM(l.price), 0) AS total FROM orders o
+        JOIN listings l ON l.id = o.listing_id
+        WHERE o.status = 'paid' AND COALESCE(o.paid_at, o.created_at) >= datetime('now', 'weekday 0', '-6 days')
+      `).get().total,
+      salesThisMonth: salesSince("start of month"),
+      commissionEarned: Math.round(salesSince("-100 years") * commissionRate) / 100
+    },
+    activity: db.prepare(`
+      SELECT a.id, a.action, a.entity_type, a.entity_id, a.details, a.created_at, u.name AS admin_name
+      FROM admin_activity a JOIN users u ON u.id = a.admin_id
+      ORDER BY a.id DESC LIMIT 20
+    `).all()
   });
+});
+
+app.patch("/api/admin/orders/:id/status", requireAuth, requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const status = clean(req.body.status, 20);
+  const reason = clean(req.body.reason, 1000);
+  const paymentReference = clean(req.body.payment_reference, 200);
+  const order = db.prepare("SELECT id, status, kind FROM orders WHERE id = ?").get(id);
+  if (!order) return sendError(res, 404, "Order not found.");
+  let activityId;
+  if (status === "paid") {
+    if (order.status !== "pending") return sendError(res, 409, "Only unpaid orders can be marked paid.");
+    if (!paymentReference) return sendError(res, 400, "Payment reference is required.");
+    activityId = db.transaction(() => {
+      db.prepare("UPDATE orders SET status = 'paid', payment_reference = ?, paid_at = datetime('now') WHERE id = ?")
+        .run(paymentReference, id);
+      return logAdminAction(req.user.id, "marked_paid", "order", id, { paymentReference });
+    })();
+  } else if (status === "cancelled") {
+    if (order.status !== "pending") return sendError(res, 409, "Only unpaid orders can be cancelled.");
+    activityId = db.transaction(() => {
+      db.prepare("UPDATE orders SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ?").run(id);
+      return logAdminAction(req.user.id, "cancelled_order", "order", id, {});
+    })();
+  } else if (status === "refunded") {
+    if (order.status !== "paid") return sendError(res, 409, "Only paid orders can be refunded.");
+    if (!reason) return sendError(res, 400, "A refund reason is required.");
+    activityId = db.transaction(() => {
+      db.prepare("UPDATE orders SET status = 'refunded', refund_reason = ?, refunded_at = datetime('now') WHERE id = ?")
+        .run(reason, id);
+      return logAdminAction(req.user.id, "refunded_order", "order", id, { reason });
+    })();
+  } else if (status === "delivered") {
+    if (order.status !== "paid" || order.kind !== "branded") return sendError(res, 409, "Only paid branded orders can be marked delivered.");
+    activityId = db.transaction(() => {
+      db.prepare("UPDATE orders SET delivered_at = datetime('now') WHERE id = ?").run(id);
+      return logAdminAction(req.user.id, "marked_delivered", "order", id, {});
+    })();
+  } else {
+    return sendError(res, 400, "Invalid order action.");
+  }
+  res.json({ ok: true, status, activity: getAdminActivity(activityId) });
 });
 
 app.patch("/api/admin/listings/:id", requireAuth, requireAdmin, (req, res) => {
   const id = Number(req.params.id);
-  const status = clean(req.body.status, 20);
-  if (!["pending", "approved", "hidden"].includes(status)) return sendError(res, 400, "Invalid listing status.");
-  const result = db.prepare("UPDATE listings SET status = ? WHERE id = ?").run(status, id);
-  if (!result.changes) return sendError(res, 404, "Listing not found.");
-  res.json({ ok: true });
+  const action = clean(req.body.action, 30);
+  const legacyStatus = clean(req.body.status, 20);
+  const reason = clean(req.body.reason, 1000);
+  const listing = db.prepare("SELECT id FROM listings WHERE id = ?").get(id);
+  if (!listing) return sendError(res, 404, "Listing not found.");
+  const actionStatus = {
+    approve: ["approved", "approved"],
+    reinstate: ["approved", "reinstated"],
+    reject: ["hidden", "rejected"],
+    request_changes: ["pending", "changes_requested"],
+    suspend: ["hidden", "suspended"],
+    approve_legacy: ["approved", "approved"],
+    hide_legacy: ["hidden", "hidden"],
+    pending_legacy: ["pending", "pending"]
+  };
+  const resolvedAction = action || ({ approved: "approve_legacy", hidden: "hide_legacy", pending: "pending_legacy" }[legacyStatus]);
+  const next = actionStatus[resolvedAction];
+  if (!next) return sendError(res, 400, "Invalid listing action.");
+  if (["reject", "request_changes", "suspend"].includes(resolvedAction) && !reason) {
+    return sendError(res, 400, "A reason is required for this listing action.");
+  }
+  const activityId = db.transaction(() => {
+    db.prepare("UPDATE listings SET status = ?, moderation_action = ?, moderation_reason = ? WHERE id = ?")
+      .run(next[0], next[1], ["approve", "reinstate", "approve_legacy", "hide_legacy", "pending_legacy"].includes(resolvedAction) ? null : reason, id);
+    return logAdminAction(req.user.id, resolvedAction, "listing", id, { reason: reason || null });
+  })();
+  res.json({ ok: true, activity: getAdminActivity(activityId) });
 });
 
 app.use((req, res, next) => {

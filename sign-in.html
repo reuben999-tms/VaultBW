@@ -29,10 +29,17 @@
       <label>Full name<input name="name" type="text" autocomplete="name"></label>
       <label>I want to<select name="role"><option value="buyer">Buy apps and websites</option><option value="seller">Sell my work</option><option value="both">Buy and sell</option></select></label>
     </div>
-    <label>Email<input name="email" type="email" autocomplete="email" placeholder="name@company.com"></label>
-    <label for="pw">Password</label>
-    <div class="pw"><input id="pw" name="password" type="password" autocomplete="current-password"><button class="btn" type="button" id="showPw" aria-pressed="false">Show</button></div><br>
-    <p class="hint" id="pwHint" hidden>Use at least 8 characters.</p>
+    <div id="credentialsOnly">
+      <label>Email<input name="email" type="email" autocomplete="email" placeholder="name@company.com"></label>
+      <label for="pw">Password</label>
+      <div class="pw"><input id="pw" name="password" type="password" autocomplete="current-password"><button class="btn" type="button" id="showPw" aria-pressed="false">Show</button></div><br>
+      <p class="hint" id="pwHint" hidden>Use at least 8 characters.</p>
+    </div>
+    <div id="otpOnly" hidden>
+      <label for="adminOtp">Admin verification code</label>
+      <input id="adminOtp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code">
+      <button class="btn" type="button" id="backFromOtp">Back to sign in</button>
+    </div>
     <label class="check" id="termsRow" hidden><input type="checkbox" name="terms"><span>I agree to the <a href="terms.html">terms</a> and <a href="privacy.html">privacy policy</a>.</span></label>
     <p class="err" id="err" role="alert"></p><p class="ok" id="status" role="status"></p>
     <button class="btn solid wide" id="submit">Sign in</button>
